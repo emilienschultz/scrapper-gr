@@ -19,6 +19,20 @@ DATA_DIR = BASE_DIR / "data"
 CONFIGS_DIR.mkdir(exist_ok=True)
 DATA_DIR.mkdir(exist_ok=True)
 
+PROGRESS_FILE = DATA_DIR / "completed.txt"
+
+# -----------------------------
+# Helper: progress tracking
+# -----------------------------
+def load_completed():
+    if PROGRESS_FILE.exists():
+        return set(PROGRESS_FILE.read_text(encoding="utf-8").splitlines())
+    return set()
+
+def mark_completed(slug):
+    with PROGRESS_FILE.open("a", encoding="utf-8") as f:
+        f.write(slug + "\n")
+
 # -----------------------------
 # Load CSV
 # -----------------------------
@@ -61,13 +75,20 @@ def save_json_partial(slug, docs):
 # Main scraping loop
 # -----------------------------
 failed_restaurants = []
-collected_restaurants = []
+completed = load_completed()
+skipped = 0
+succeeded = 0
 
 try:
     for _, row in df.iterrows():
         restaurant = row["name"].strip()
         place_id = row["id"].strip()
         slug = make_slug(restaurant)
+
+        if slug in completed:
+            skipped += 1
+            print(f"[SKIP] {restaurant} (already completed)")
+            continue
 
         resto_dir = DATA_DIR / slug
         resto_dir.mkdir(parents=True, exist_ok=True)
@@ -88,34 +109,31 @@ try:
             yaml.dump(config, f, sort_keys=False, allow_unicode=True)
 
         # Run scraper
-        python_exe = "python"
-        result = subprocess.run(
-            [str(python_exe), str(BASE_DIR / "start.py"), "--config", str(yaml_path)],
-            text=True,
-            check=True
-        )
-        print(f"Successfully scraped {restaurant} !")
-        collected_restaurants.append(slug)
+        try:
+            python_exe = "python"
+            subprocess.run(
+                [str(python_exe), str(BASE_DIR / "start.py"), "--config", str(yaml_path)],
+                text=True,
+                check=True
+            )
+            print(f"[OK] Successfully scraped {restaurant} !")
+            mark_completed(slug)
+            succeeded += 1
+        except subprocess.CalledProcessError as e:
+            print(f"[FAIL] Scraper failed for {restaurant} (exit code {e.returncode})")
+            failed_restaurants.append(restaurant)
 
 except KeyboardInterrupt:
     print("\n[INFO] Scraping interrupted by the user !")
-    print(f"[INFO] Already collected restaurants : {collected_restaurants}")
-
-    # -----------------------------
-    # Sauvegarde JSON pour tout ce qui a été collecté
-    # -----------------------------
-    for slug in collected_restaurants:
-        # Tenter de lire le JSON existant produit par start.py
-        resto_json = DATA_DIR / slug / f"{slug}.json"
-        if resto_json.exists():
-            try:
-                docs = json.loads(resto_json.read_text(encoding="utf-8"))
-                docs_dict = {d["review_id"]: d for d in docs if "review_id" in d}
-            except Exception:
-                docs_dict = {}
-        else:
-            docs_dict = {}
-        save_json_partial(slug, docs_dict)
 
 finally:
-    print("[INFO] End of the scraping")
+    # Summary
+    print("\n" + "=" * 50)
+    print(f"[SUMMARY] Skipped (already done): {skipped}")
+    print(f"[SUMMARY] Succeeded this run:     {succeeded}")
+    print(f"[SUMMARY] Failed this run:        {len(failed_restaurants)}")
+    if failed_restaurants:
+        print("[SUMMARY] Failed restaurants:")
+        for name in failed_restaurants:
+            print(f"  - {name}")
+    print("=" * 50)

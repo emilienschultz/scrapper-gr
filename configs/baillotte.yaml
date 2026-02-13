@@ -8,8 +8,8 @@ download_images: false
 download_threads: 4
 headless: false
 image_dir: review_images
-json_path: /home/onyxia/Google-Reviews-Scraper-V2/data/baillotte/baillotte.json
-seen_ids_path: /home/onyxia/Google-Reviews-Scraper-V2/data/baillotte/baillotte.ids
+json_path: /Users/emilien/Scripts/Google-Reviews-Scraper-V2/data/baillotte/baillotte.json
+seen_ids_path: /Users/emilien/Scripts/Google-Reviews-Scraper-V2/data/baillotte/baillotte.ids
 mongodb:
   collection: google_reviews
   database: reviews
